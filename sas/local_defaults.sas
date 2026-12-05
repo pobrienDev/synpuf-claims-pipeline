@@ -13,12 +13,13 @@
 %mend default;
 
 %default(home, %sysget(HOME)/synpuf)
-%default(sample, 1)
 %default(run_id, manual)
-%default(report_year, 2009)
 %default(report_state, all)
 
-/* QA limits. Keep these equal to the qa section of config/pipeline.yaml. */
+/* Copies of values in config/pipeline.yaml, which SAS Studio cannot read. A test
+   (tests/test_config.py) fails if a copy differs from the config. */
+%default(sample, 1)
+%default(report_year, 2009)
 %default(qa_min_rows_bene, 100000)
 %default(qa_min_rows_ip, 10000)
 %default(qa_max_null_from_dt, 0.1)
