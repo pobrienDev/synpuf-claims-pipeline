@@ -5,7 +5,26 @@
 dataset:
   sample: 1
   years: [2008, 2009, 2010]
-  base_url: ""          # TODO Phase 1: exact file URLs from the CMS DE-SynPUF Sample 1 page
+  data_dir: data        # gitignored; relative to the repository root
+  # Links from the CMS "DE 1.0 Sample 1" page. Checksums are pinned in config/checksums.json.
+  files:
+    - name: bene_2008
+      url: https://www.cms.gov/research-statistics-data-and-systems/downloadable-public-use-files/synpufs/downloads/de1_0_2008_beneficiary_summary_file_sample_1.zip
+      member: DE1_0_2008_Beneficiary_Summary_File_Sample_1.csv
+    - name: bene_2009
+      url: https://www.cms.gov/research-statistics-data-and-systems/downloadable-public-use-files/synpufs/downloads/de1_0_2009_beneficiary_summary_file_sample_1.zip
+      member: DE1_0_2009_Beneficiary_Summary_File_Sample_1.csv
+    # CMS serves the Sample 1 file for 2010 under a zip named "sample_20". Not a typo here:
+    # the zip holds the Sample 1 CSV, and no "sample_1" zip exists for 2010.
+    - name: bene_2010
+      url: https://www.cms.gov/research-statistics-data-and-systems/statistics-trends-and-reports/synpufs/downloads/de1_0_2010_beneficiary_summary_file_sample_20.zip
+      member: DE1_0_2010_Beneficiary_Summary_File_Sample_1.csv
+    - name: inpatient
+      url: https://www.cms.gov/research-statistics-data-and-systems/downloadable-public-use-files/synpufs/downloads/de1_0_2008_to_2010_inpatient_claims_sample_1.zip
+      member: DE1_0_2008_to_2010_Inpatient_Claims_Sample_1.csv
+    - name: outpatient
+      url: https://www.cms.gov/research-statistics-data-and-systems/downloadable-public-use-files/synpufs/downloads/de1_0_2008_to_2010_outpatient_claims_sample_1.zip
+      member: DE1_0_2008_to_2010_Outpatient_Claims_Sample_1.csv
 
 sas:
   cfgname: oda

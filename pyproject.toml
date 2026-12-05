@@ -12,6 +12,7 @@ dependencies = [
     "saspy",
     "pandas",
     "pyyaml",
+    "certifi",
 ]
 
 [project.optional-dependencies]

@@ -4,8 +4,8 @@ A SAS + Python pipeline for CMS DE-SynPUF synthetic Medicare claims: SAS builds 
 analysis tables and reports, checks its own output, and Python independently recomputes
 the key numbers so every published figure is verified two ways.
 
-**Status: work in progress.** The repository layout, CI and SAS linter exist; the pipeline
-itself is not built yet.
+**Status: work in progress.** The data download step, CI and SAS linter work; the SAS
+programs and the rest of the orchestrator are not built yet.
 
 The data is public and synthetic (no PHI). CMS states it has very limited inferential
 value, so this project is about engineering, not statistical conclusions.
@@ -38,6 +38,19 @@ ruff check .
 pytest -q
 python tools/sas_lint.py sas/
 ```
+
+## Getting the data
+
+```bash
+python -m pipeline ingest --dry-run
+python -m pipeline ingest
+```
+
+`ingest` downloads the five Sample 1 core files from CMS (about 48 MB zipped) into the
+gitignored `data/` folder, checks each zip against the SHA-256 pinned in
+`config/checksums.json`, extracts the CSVs and writes `data/manifest.json` with checksums
+and row counts. `ingest --pin` records fresh checksums; use it only when CMS has knowingly
+changed a file.
 
 ## Secrets and data
 
