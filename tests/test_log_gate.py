@@ -1,8 +1,8 @@
 """Log gate tests.
 
 Most sample logs are written by hand from SAS's standard message wording.
-tests/fixtures/logs/sas_studio_clean.html is a real log downloaded from SAS Studio on ODA.
-No real log containing an ERROR or WARNING has been checked yet.
+The files in tests/fixtures/logs/ are real logs from SAS on ODA, with the user id masked:
+three downloaded from SAS Studio (HTML) and one returned by saspy (plain text).
 """
 
 import argparse
@@ -21,7 +21,8 @@ from pipeline.log_gate import (
     to_text,
 )
 
-REAL_HTML_LOG = Path(__file__).parent / "fixtures" / "logs" / "sas_studio_clean.html"
+LOGS = Path(__file__).parent / "fixtures" / "logs"
+REAL_HTML_LOG = LOGS / "sas_studio_clean.html"
 
 CLEAN_LOG = """\
 1          data stage.bene;
@@ -349,3 +350,59 @@ def test_cli_gate_reads_html_log_and_reports_unusable_html(project, capsys):
     (project / "other.html").write_text("<html><body>Session expired</body></html>")
     assert run_gate(project, "other.html") == cli.EXIT_ERROR
     assert "no log lines" in capsys.readouterr().err
+
+
+# --- real logs with problems, and lines SAS wrapped with no indent ---
+
+
+def test_real_sas_studio_log_with_uninitialized_variable_is_blocked():
+    result = scan_log((LOGS / "sas_studio_uninitialized.html").read_text(encoding="utf-8"))
+    assert [(f.status, f.rule) for f in result.findings] == [
+        ("BLOCK", "uninitialized"),
+        ("WARN", "missing_generated"),
+    ]
+    assert result.blocking[0].text == "NOTE: Variable z is uninitialized."
+
+
+def test_real_saspy_log_with_errors_is_blocked():
+    result = scan_log((LOGS / "saspy_errors.txt").read_text(encoding="utf-8"))
+    assert result.counts() == {
+        "BLOCK": {"division_by_zero": 1, "error": 2, "invalid_data": 2, "warning": 1},
+        "WARN": {"missing_generated": 1},
+        "ALLOW": {},
+    }
+    assert "ERROR: File WORK.NO_SUCH_TABLE.DATA does not exist." in [
+        f.text for f in result.blocking
+    ]
+
+
+def test_data_dump_after_a_real_message_does_not_join_it():
+    texts = [t for _, t in messages((LOGS / "saspy_errors.txt").read_text(encoding="utf-8"))]
+    assert "NOTE: Invalid data for dgns_cd in line 30 4-8." in texts
+    assert "NOTE: Division by zero detected at line 39 column 20." in texts
+
+
+def test_real_note_wrapped_with_no_indent_is_joined():
+    text = to_text((LOGS / "sas_studio_wrapped_note.html").read_text(encoding="utf-8"))
+    wrapped = [t for _, t in messages(text) if "parameter catalog" in t]
+    assert len(wrapped) == 1
+    assert wrapped[0].endswith("will be saved to WORK.PARMS.PARMS.SLIST.")
+
+
+def test_allowlist_can_match_the_tail_of_a_wrapped_message():
+    log = (LOGS / "sas_studio_wrapped_note.html").read_text(encoding="utf-8")
+    log = log.replace("NOTE: Unable to open", "WARNING: Unable to open")
+    assert not scan_log(log).passed
+    assert scan_log(log, [re.compile(r"saved to WORK\.PARMS\.PARMS\.SLIST\.$")]).passed
+
+
+def test_wrapped_line_joins_only_after_a_trailing_space():
+    joined = "NOTE: values will be saved to \nWORK.PARMS.\n"
+    assert list(messages(joined)) == [(1, "NOTE: values will be saved to WORK.PARMS.")]
+    not_joined = "NOTE: Invalid data for x in line 30 4-8.\nx=. _ERROR_=1 _N_=2\n"
+    assert list(messages(not_joined)) == [(1, "NOTE: Invalid data for x in line 30 4-8.")]
+
+
+def test_source_line_after_a_trailing_space_does_not_join():
+    log = " NOTE: Libref RAW was successfully assigned as follows: \n 72         data a; run;\n"
+    assert list(messages(log)) == [(1, "NOTE: Libref RAW was successfully assigned as follows:")]

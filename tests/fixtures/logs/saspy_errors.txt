@@ -1,0 +1,126 @@
+5                                                          The SAS System                    Saturday, December  5, 2026 07:45:00 PM
+
+24         
+25         options notes source;
+26         data work.codes;
+27             input clm_id $ dgns_cd;
+28             datalines;
+
+NOTE: Invalid data for dgns_cd in line 30 4-8.
+RULE:      ----+----1----+----2----+----3----+----4----+----5----+----6----+----7----+----8----+----9----+----0                     
+30         A2 V4577
+clm_id=A2 dgns_cd=. _ERROR_=1 _N_=2
+NOTE: Invalid data for dgns_cd in line 31 4-8.
+31         A3 E9208
+clm_id=A3 dgns_cd=. _ERROR_=1 _N_=3
+NOTE: The data set WORK.CODES has 3 observations and 2 variables.
+NOTE: DATA statement used (Total process time):
+      real time           0.00 seconds
+      user cpu time       0.00 seconds
+      system cpu time     0.00 seconds
+      memory              522.48k
+      OS Memory           11688.00k
+      Timestamp           12/05/2026 07:45:47 PM
+      Step Count                        2  Switch Count  2
+      Page Faults                       0
+      Page Reclaims                     115
+      Page Swaps                        0
+      Voluntary Context Switches        8
+      Involuntary Context Switches      0
+      Block Input Operations            0
+      Block Output Operations           264
+      
+
+32         ;
+33         run;
+34         
+35         data work.short;
+36             length name $3;
+37             set work.codes;
+38             name = clm_id;
+39             rate = dgns_cd / 0;
+40         run;
+
+NOTE: Division by zero detected at line 39 column 20.
+name=A1 clm_id=A1 dgns_cd=4580 rate=. _ERROR_=1 _N_=1
+NOTE: Missing values were generated as a result of performing an operation on missing values.
+      Each place is given by: (Number of times) at (Line):(Column).
+      2 at 39:20   
+NOTE: Mathematical operations could not be performed at the following places. The results of the operations have been set to 
+      missing values.
+      Each place is given by: (Number of times) at (Line):(Column).
+      1 at 39:20   
+NOTE: There were 3 observations read from the data set WORK.CODES.
+NOTE: The data set WORK.SHORT has 3 observations and 4 variables.
+NOTE: DATA statement used (Total process time):
+      real time           0.00 seconds
+      user cpu time       0.01 seconds
+      system cpu time     0.00 seconds
+      memory              813.93k
+      OS Memory           11948.00k
+      Timestamp           12/05/2026 07:45:47 PM
+      Step Count                        3  Switch Count  2
+      Page Faults                       0
+      Page Reclaims                     118
+      Page Swaps                        0
+      Voluntary Context Switches        9
+      Involuntary Context Switches      0
+      Block Input Operations            0
+      Block Output Operations           272
+      
+
+41         
+42         proc print data=work.no_such_table;
+ERROR: File WORK.NO_SUCH_TABLE.DATA does not exist.
+43         run;
+
+NOTE: The SAS System stopped processing this step because of errors.
+NOTE: PROCEDURE PRINT used (Total process time):
+      real time           0.01 seconds
+      user cpu time       0.01 seconds
+      system cpu time     0.00 seconds
+      memory              1725.21k
+      OS Memory           12452.00k
+      Timestamp           12/05/2026 07:45:47 PM
+      Step Count                        4  Switch Count  0
+      Page Faults                       0
+      Page Reclaims                     355
+      Page Swaps                        0
+      Voluntary Context Switches        3
+      Involuntary Context Switches      0
+      Block Input Operations            0
+      Block Output Operations           0
+      
+44         
+
+
+45         proc sort data=work.codes out=work.sorted;
+46             by no_such_column;
+ERROR: Variable NO_SUCH_COLUMN not found.
+47         run;
+
+NOTE: The SAS System stopped processing this step because of errors.
+WARNING: The data set WORK.SORTED may be incomplete.  When this step was stopped there were 0 observations and 0 variables.
+NOTE: PROCEDURE SORT used (Total process time):
+      real time           0.00 seconds
+      user cpu time       0.00 seconds
+      system cpu time     0.00 seconds
+      memory              334.71k
+      OS Memory           12712.00k
+      Timestamp           12/05/2026 07:45:47 PM
+      Step Count                        5  Switch Count  2
+      Page Faults                       0
+      Page Reclaims                     88
+      Page Swaps                        0
+      Voluntary Context Switches        8
+      Involuntary Context Switches      0
+      Block Input Operations            0
+      Block Output Operations           160
+      
+48         
+49         
+50         
+51         
+6                                                          The SAS System                    Saturday, December  5, 2026 07:45:00 PM
+
+52         

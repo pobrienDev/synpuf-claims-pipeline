@@ -3,7 +3,9 @@
 SAS reports many real problems as NOTEs rather than ERRORs, so the gate looks at every
 ERROR, WARNING and NOTE message. A message is its first line plus any indented
 continuation lines, joined, so wording that SAS wraps onto a second line still matches.
-Echoed source code is ignored: only messages are checked.
+SAS also wraps a very long line at the line size with no indent; such a line is joined
+when the line before it ends in a space. Echoed source code is ignored: only messages
+are checked.
 
 Two log formats are read: plain text, and the HTML file SAS Studio offers as its log
 download. SAS Studio puts one space in front of every log line, so a single leading
@@ -26,6 +28,7 @@ BLOCK = "block"
 WARN = "warn"
 
 _MESSAGE_START = re.compile(r"^ ?(ERROR|WARNING|NOTE)(?: \d+-\d+)?:")
+_SOURCE_LINE = re.compile(r"^ ?\d+(\s|$)")
 _HTML_START = re.compile(r"^\s*<(!doctype html|html)\b", re.IGNORECASE)
 _HTML_LINE = re.compile(r"<div\b[^>]*>(.*?)</div>", re.DOTALL | re.IGNORECASE)
 _HTML_TAG = re.compile(r"<[^>]+>")
@@ -148,21 +151,26 @@ def to_text(log: str) -> str:
 def messages(log_text: str) -> Iterator[tuple[int, str]]:
     """Yield (line number, single-spaced text) for each ERROR, WARNING or NOTE message.
 
-    A continuation line starts with at least two spaces. Echoed source lines start with
-    a line number after at most one space, so they never join a message.
+    A continuation line starts with at least two spaces. A line with less indent joins
+    only when the line before it ends in a space, which is how SAS leaves a line it
+    wrapped at the line size. Echoed source lines start with a line number after at most
+    one space, so they never join a message.
     """
     start = 0
     parts: list[str] = []
+    wrapped = False
     for number, line in enumerate(log_text.splitlines(), start=1):
+        indented = line[:2].isspace() or line[:1] == "\t"
         if _MESSAGE_START.match(line):
             if parts:
                 yield start, " ".join(parts)
             start, parts = number, [line.strip()]
-        elif parts and (line[:2].isspace() or line[:1] == "\t") and line.strip():
+        elif parts and line.strip() and (indented or (wrapped and not _SOURCE_LINE.match(line))):
             parts.append(line.strip())
         elif parts:
             yield start, " ".join(parts)
             parts = []
+        wrapped = line.endswith(" ") and bool(line.strip())
     if parts:
         yield start, " ".join(parts)
 
