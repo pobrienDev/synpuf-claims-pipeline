@@ -1,6 +1,55 @@
 # Runbook
 
-Draft. To be completed in plan Phase 8 (first-time setup, freeing ODA storage).
+How to set the pipeline up, run it, read a failure and keep the SAS server tidy.
+
+## First-time setup
+
+1. **SAS account.** Create a free SAS OnDemand for Academics (ODA) account and note your home
+   region (shown on the ODA dashboard) and your home folder (in SAS Studio, right-click
+   *Files (Home)* and choose *Properties*; it looks like `/home/u00000000`).
+2. **Java.** saspy needs Java on this machine. `java -version` must print a version.
+3. **Python environment.**
+
+   ```bash
+   python3 -m venv .venv
+   ```
+
+   ```bash
+   .venv/bin/pip install -e ".[dev]"
+   ```
+
+4. **Commit guard.**
+
+   ```bash
+   git config core.hooksPath .githooks
+   ```
+
+5. **saspy profile.** Create `~/.config/saspy/sascfg_personal.py` with a profile named `oda`,
+   following SAS's "ODA saspy configuration" page for your region (host names, port 8591,
+   the path to Java, and `authkey: 'oda'`). It holds no password.
+6. **Login.** Put your ODA login in the file `~/.authinfo`, in the one-line format the same SAS page
+   shows for the `oda` key, and make the file private:
+
+   ```bash
+   chmod 600 ~/.authinfo
+   ```
+
+7. **Your ODA folder.** Create `config/pipeline.local.yaml` (gitignored) with your real home:
+
+   ```yaml
+   sas:
+     home: /home/u00000000/synpuf
+   ```
+
+8. **Test the connection**, then run:
+
+   ```bash
+   .venv/bin/python -c "import saspy; s = saspy.SASsession(cfgname='oda'); s.endsas()"
+   ```
+
+The profile, the login file and the local config all live outside git, and the commit guard
+refuses them. The first `run` downloads the CMS files (48 MB) and uploads the CSVs (219 MB),
+which takes a few minutes; later runs skip both.
 
 ## Running the pipeline
 
@@ -77,3 +126,36 @@ To compare the SAS KPIs with pandas, save `MART.KPI_SAS` as a CSV with the colum
 ```bash
 .venv/bin/python -m pipeline reconcile --sas-kpis data/kpi_sas.csv
 ```
+
+## Checking that the checks still work
+
+```bash
+.venv/bin/python tools/fault_tests.py
+```
+
+Plants four bugs one at a time and confirms each is caught, then rebuilds the tables with a
+clean run (about four minutes). See `docs/fault_tests.md`.
+
+## Freeing ODA storage
+
+ODA allows 5 GB per account. The pipeline uses well under 1 GB: 219 MB of CSVs in
+`synpuf/raw_csv` plus the compressed RAW, STAGE and MART tables. To see the sizes, open
+`synpuf` under *Files (Home)* in SAS Studio and look at each folder's *Properties*.
+
+Everything on the server can be rebuilt, so anything may be deleted. In order of size:
+
+1. **The uploaded CSVs** (`synpuf/raw_csv`). Delete the files in SAS Studio. The next `run`
+   uploads them again from `data/raw` on this machine.
+2. **The RAW tables**, once STAGE is built. In SAS Studio, after `local_defaults.sas` and
+   `00_setup.sas`:
+
+   ```sas
+   proc datasets library=raw kill nolist;
+   quit;
+   ```
+
+   The next `run` or `stage` rebuilds them from the CSVs.
+3. **Old reports** in `synpuf/reports`. Copies are already in `reports/` on this machine.
+
+`runs/` and `reports/` on this machine grow by a few hundred kilobytes per run and can be
+deleted at any time.
