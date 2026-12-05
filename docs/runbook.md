@@ -1,9 +1,40 @@
 # Runbook
 
-Stub. Written in plan Phase 8, once the pipeline runs end to end.
+Draft. To be completed in plan Phase 8 (first-time setup, freeing ODA storage).
 
-Planned sections: first-time setup (ODA account, saspy, Java), running the pipeline,
-rerunning one layer, reading a failed run (exit codes 2-5), freeing ODA storage.
+## Running the pipeline
+
+```bash
+.venv/bin/python -m pipeline run
+```
+
+See the README for the steps and exit codes. To rerun one layer:
+
+```bash
+.venv/bin/python -m pipeline stage
+```
+
+```bash
+.venv/bin/python -m pipeline mart
+```
+
+```bash
+.venv/bin/python -m pipeline qa
+```
+
+## Reading a failed run
+
+The last lines of output give the exit code, the reason, and the path of the manifest.
+Open `runs/<run_id>/manifest.json` and find the step whose status is `failed`.
+
+- **Exit 3, log gate.** The blocking log lines are printed. The full log is
+  `runs/<run_id>/<step>.log`. Fix the SAS code; add a line to `config/log_allowlist.txt`
+  only for a message known to be harmless.
+- **Exit 2, QA.** The failing checks are printed and saved in `runs/<run_id>/qa_results.csv`.
+  Limits are in the `qa` section of `config/pipeline.yaml`.
+- **Exit 4, reconciliation.** The differing KPIs are printed and saved in
+  `runs/<run_id>/reconciliation.csv`. `docs/kpis.md` decides which side is wrong.
+- **Exit 5, connection.** Check the ODA status page, then your saspy profile and login file.
 
 ## Running the SAS programs by hand in SAS Studio
 

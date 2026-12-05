@@ -4,8 +4,9 @@ A SAS + Python pipeline for CMS DE-SynPUF synthetic Medicare claims: SAS builds 
 analysis tables and reports, checks its own output, and Python independently recomputes
 the key numbers so every published figure is verified two ways.
 
-**Status: work in progress.** The data download step, pandas KPIs, SAS log gate, CI and SAS linter work; the SAS
-programs and the rest of the orchestrator are not built yet.
+**Status: work in progress.** One command runs the pipeline end to end: download, upload,
+RAW, STAGE and MART tables in SAS, 44 QA checks, and reconciliation of 24 KPI values against
+pandas. The Excel and PDF reports are not built yet.
 
 The data is public and synthetic (no PHI). CMS states it has very limited inferential
 value, so this project is about engineering, not statistical conclusions.
@@ -38,6 +39,50 @@ ruff check .
 pytest -q
 python tools/sas_lint.py sas/
 ```
+
+## Running the pipeline
+
+```bash
+python -m pipeline run --dry-run
+python -m pipeline run
+```
+
+`run` needs a SAS OnDemand for Academics account, a saspy profile named in
+`config/pipeline.yaml` (`sas.cfgname`), and your ODA folder in the gitignored
+`config/pipeline.local.yaml`:
+
+```yaml
+sas:
+  home: /home/u00000000/synpuf   # your own ODA home, not this placeholder
+```
+
+It runs these steps in order and stops at the first failure:
+
+| Step | What happens |
+| --- | --- |
+| `ingest` | Download or reuse the CMS files and verify their checksums |
+| `upload` | Copy the CSVs to ODA, skipping files already there |
+| `stage` | Read the CSVs into RAW with declared types, then build STAGE |
+| `mart` | Build the MART tables and `MART.KPI_SAS` |
+| `qa` | Run the QA checks into `QA.RESULTS`; every check must be PASS |
+| `reconcile` | Compare the SAS KPIs with pandas, in Python and with `PROC COMPARE` |
+
+The config is pushed into SAS as macro variables, and every SAS log is scanned by the log
+gate before the next step starts. A full run takes about a minute once the data is uploaded.
+`stage`, `mart` and `qa` are also commands of their own, for rerunning one layer.
+
+Each run writes `runs/<run_id>/` (gitignored): `manifest.json` with timings, row counts and
+results, the SAS logs, `qa_results.csv` and `reconciliation.csv`. The manifest is written
+even when the run fails.
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | Success |
+| 1 | Other error (configuration, missing file, failed upload) |
+| 2 | A QA check failed |
+| 3 | The log gate blocked a SAS log |
+| 4 | A KPI differs between SAS and pandas |
+| 5 | Could not connect to SAS (after one retry) |
 
 ## Getting the data
 

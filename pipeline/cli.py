@@ -1,6 +1,6 @@
 """Command-line entry point: python -m pipeline <command> [--year YYYY] [--dry-run].
 
-`ingest`, `gate` and `reconcile` work. The other commands are wired up in plan Phase 5.
+`run` does everything except the reports. `report` is built in plan Phase 7.
 """
 
 from __future__ import annotations
@@ -11,22 +11,24 @@ from pathlib import Path
 
 from pipeline import ingest as ingest_step
 from pipeline import log_gate, reconcile
+from pipeline import run as run_step
 from pipeline.config import ROOT, load_config
-
-EXIT_OK = 0
-EXIT_ERROR = 1
-EXIT_QA = 2
-EXIT_LOG_GATE = 3
-EXIT_RECONCILE = 4
-EXIT_CONNECTION = 5
+from pipeline.exitcodes import (  # noqa: F401  (re-exported: callers use cli.EXIT_*)
+    EXIT_CONNECTION,
+    EXIT_ERROR,
+    EXIT_LOG_GATE,
+    EXIT_OK,
+    EXIT_QA,
+    EXIT_RECONCILE,
+)
 
 COMMANDS = {
-    "run": "run every step in order",
-    "ingest": "download CMS files, write the checksum manifest, upload to ODA",
-    "stage": "RAW -> STAGE",
-    "mart": "STAGE -> MART",
+    "run": "run every step in order: ingest, upload, stage, mart, qa, reconcile",
+    "ingest": "download CMS files, verify checksums, extract the CSVs",
+    "stage": "CSV -> RAW -> STAGE on the SAS server",
+    "mart": "STAGE -> MART on the SAS server",
     "qa": "run QA checks on STAGE and MART tables",
-    "reconcile": "recompute KPIs in pandas and compare with SAS",
+    "reconcile": "recompute KPIs in pandas; compare with a CSV export of the SAS KPIs",
     "report": "write the Excel and PDF reports",
 }
 
@@ -117,19 +119,10 @@ def _reconcile(args: argparse.Namespace, root: Path = ROOT) -> int:
     try:
         cfg = load_config(root / "config" / "pipeline.yaml")
         years = [args.year] if args.year else list(cfg["dataset"]["years"])
-        members = {f.name: Path(f.member).name for f in ingest_step.source_files(cfg)}
-        raw = root / cfg["dataset"].get("data_dir", "data") / "raw"
-        missing = [n for n in ["inpatient", *(f"bene_{y}" for y in years)] if n not in members]
-        if missing:
-            raise reconcile.ReconcileError(f"config has no dataset.files entry for {missing}")
         if args.dry_run:
-            print(f"would compute K1-K5 for {years} from {raw.relative_to(root)}")
+            print(f"would compute K1-K5 for {years} from the raw CSVs")
             return EXIT_OK
-        kpis = reconcile.compute_kpis(
-            reconcile.read_beneficiaries({y: raw / members[f"bene_{y}"] for y in years}),
-            reconcile.read_inpatient(raw / members["inpatient"]),
-            years,
-        )
+        kpis = run_step.pandas_kpis(cfg, root, years)
         if args.sas_kpis is None:
             print(reconcile.format_table(kpis))
             print("No SAS values given (--sas-kpis FILE), so nothing was compared.")
@@ -150,6 +143,24 @@ def _reconcile(args: argparse.Namespace, root: Path = ROOT) -> int:
     return EXIT_OK
 
 
+SAS_COMMANDS = {
+    "run": run_step.RUN_STEPS,
+    "stage": ("stage",),
+    "mart": ("mart",),
+    "qa": ("qa",),
+}
+
+
+def _sas(args: argparse.Namespace, root: Path = ROOT, **kwargs) -> int:
+    """Commands that submit SAS programs: run, stage, mart, qa."""
+    steps = SAS_COMMANDS[args.command]
+    if args.dry_run:
+        print(f"would run: {', '.join(steps)}")
+        return EXIT_OK
+    cfg = load_config(root / "config" / "pipeline.yaml")
+    return run_step.execute(steps, cfg, root, command=args.command, year=args.year, **kwargs)
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "ingest":
@@ -158,5 +169,7 @@ def main(argv: list[str] | None = None) -> int:
         return _gate(args)
     if args.command == "reconcile":
         return _reconcile(args)
-    print(f"'{args.command}' is not implemented yet (plan Phase 5).", file=sys.stderr)
+    if args.command in SAS_COMMANDS:
+        return _sas(args)
+    print(f"'{args.command}' is not implemented yet (plan Phase 7).", file=sys.stderr)
     return EXIT_ERROR
