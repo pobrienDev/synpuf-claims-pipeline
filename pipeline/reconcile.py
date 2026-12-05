@@ -161,10 +161,13 @@ def normalize_kpis(frame: pd.DataFrame, source: str) -> pd.DataFrame:
     missing = {*KEYS, "value"} - set(frame.columns)
     if missing:
         raise ReconcileError(f"{source}: missing column(s) {', '.join(sorted(missing))}")
+    year = pd.to_numeric(frame["year"], errors="coerce")
+    if year.isna().any() or (year % 1 != 0).any():
+        raise ReconcileError(f"{source}: year must be a whole number")
     tidy = pd.DataFrame(
         {
             "kpi": frame["kpi"].astype(str).str.strip().str.upper(),
-            "year": frame["year"].astype(int),
+            "year": year.astype(int),
             "bucket": frame["bucket"].astype(str).str.strip().str.upper(),
             "value": pd.to_numeric(frame["value"], errors="coerce"),
         }

@@ -239,6 +239,25 @@ def test_compare_rejects_bad_tables(kpis):
         compare(kpis, kpis, {k: v for k, v in TOLERANCE.items() if k != "K5"})
 
 
+def test_year_written_as_a_decimal_is_read(tmp_path, kpis):
+    """A table that passed through pandas on the way out of SAS has years like 2008.0."""
+    lines = ["kpi,year,bucket,value"]
+    for r in kpis.itertuples():
+        value = "." if math.isnan(r.value) else repr(r.value)
+        lines.append(f"{r.kpi},{float(r.year)},{r.bucket},{value}")
+    path = tmp_path / "kpi_sas.csv"
+    path.write_text("\n".join(lines) + "\n")
+    assert all_pass(compare(read_kpi_csv(path), kpis, TOLERANCE))
+
+
+@pytest.mark.parametrize("year", ["2008.5", "last year", ""])
+def test_year_that_is_not_a_whole_number_is_rejected(tmp_path, year):
+    path = tmp_path / "kpi_sas.csv"
+    path.write_text(f"kpi,year,bucket,value\nK1,{year},ALL,1\n")
+    with pytest.raises(ReconcileError, match="year must be a whole number"):
+        read_kpi_csv(path)
+
+
 def test_sas_style_csv_is_read(tmp_path, kpis):
     """Upper-case headers, lower-case KPI names, padding, and a dot for missing."""
     lines = ["KPI,YEAR,BUCKET,VALUE"]
