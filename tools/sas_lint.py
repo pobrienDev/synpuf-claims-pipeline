@@ -72,12 +72,14 @@ def _check_home_paths(path: Path, text: str) -> Iterator[Finding]:
 
 
 def _check_macros(path: Path, statements: list[tuple[int, str]]) -> Iterator[Finding]:
+    # A macro call needs no semicolon, so %mend can follow one inside the same
+    # "statement". Look for the keywords anywhere in it, not only at its start.
     open_lines: list[int] = []
     for line, stmt in statements:
-        if re.match(r"%macro\s", stmt):
-            open_lines.append(line)
-        elif re.match(r"%mend\b", stmt):
-            if open_lines:
+        for keyword in re.findall(r"%macro(?=\s)|%mend\b", stmt):
+            if keyword == "%macro":
+                open_lines.append(line)
+            elif open_lines:
                 open_lines.pop()
             else:
                 yield Finding(path, line, "M001", "%mend without a matching %macro")

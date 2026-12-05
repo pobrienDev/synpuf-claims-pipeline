@@ -15,6 +15,7 @@ this order, in one program tab:
 3. Every file in `sas/macros/` - defines the macros.
 4. `sas/10_stage.sas` - loads RAW and builds STAGE.
 5. `sas/20_mart.sas` - builds the MART tables and `MART.KPI_SAS`.
+6. `sas/30_qa.sas` - runs the QA checks into `QA.RESULTS` (44 rows, all `PASS` expected).
 
 Expected row counts: `RAW.BENE_2008` 116,352; `RAW.BENE_2009` 114,538; `RAW.BENE_2010` 112,754;
 `RAW.INPATIENT` 66,773; `RAW.OUTPATIENT` 790,790; `STAGE.BENE_YEAR` 343,644; `STAGE.IP_CLAIMS` 66,705;
