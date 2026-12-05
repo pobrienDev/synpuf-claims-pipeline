@@ -1,6 +1,6 @@
 """Command-line entry point: python -m pipeline <command> [--year YYYY] [--dry-run].
 
-`run` does everything except the reports. `report` is built in plan Phase 7.
+`run` does every step. `report` reconciles the KPIs again and rewrites the reports.
 """
 
 from __future__ import annotations
@@ -23,13 +23,13 @@ from pipeline.exitcodes import (  # noqa: F401  (re-exported: callers use cli.EX
 )
 
 COMMANDS = {
-    "run": "run every step in order: ingest, upload, stage, mart, qa, reconcile",
+    "run": "run every step in order: ingest, upload, stage, mart, qa, reconcile, report",
     "ingest": "download CMS files, verify checksums, extract the CSVs",
     "stage": "CSV -> RAW -> STAGE on the SAS server",
     "mart": "STAGE -> MART on the SAS server",
     "qa": "run QA checks on STAGE and MART tables",
     "reconcile": "recompute KPIs in pandas; compare with a CSV export of the SAS KPIs",
-    "report": "write the Excel and PDF reports",
+    "report": "reconcile the KPIs, then write the Excel and PDF reports",
 }
 
 
@@ -148,11 +148,12 @@ SAS_COMMANDS = {
     "stage": ("stage",),
     "mart": ("mart",),
     "qa": ("qa",),
+    "report": ("reconcile", "report"),
 }
 
 
 def _sas(args: argparse.Namespace, root: Path = ROOT, **kwargs) -> int:
-    """Commands that submit SAS programs: run, stage, mart, qa."""
+    """Commands that submit SAS programs: run, stage, mart, qa, report."""
     steps = SAS_COMMANDS[args.command]
     if args.dry_run:
         print(f"would run: {', '.join(steps)}")
@@ -169,7 +170,4 @@ def main(argv: list[str] | None = None) -> int:
         return _gate(args)
     if args.command == "reconcile":
         return _reconcile(args)
-    if args.command in SAS_COMMANDS:
-        return _sas(args)
-    print(f"'{args.command}' is not implemented yet (plan Phase 7).", file=sys.stderr)
-    return EXIT_ERROR
+    return _sas(args)

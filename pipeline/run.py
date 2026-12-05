@@ -1,4 +1,4 @@
-"""Run the pipeline steps against SAS: upload, stage, mart, QA and reconciliation.
+"""Run the pipeline steps against SAS: upload, stage, mart, QA, reconciliation, reports.
 
 Every piece of SAS code that is submitted has its log saved under runs/<run_id>/ and
 scanned by the log gate before the next step starts. A blocking failure stops the run
@@ -7,6 +7,8 @@ scanned by the log gate before the next step starts. A blocking failure stops th
 
 from __future__ import annotations
 
+import re
+import zipfile
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -27,9 +29,15 @@ from pipeline.manifest import Manifest, new_run_id
 from pipeline.sas_session import SasConnectionError, SasError, SasRunner
 
 PLACEHOLDER_HOME = "/home/u00000000"
-REMOTE_DIRS = ("raw_csv", "raw", "stage", "mart", "qa")
-PROGRAMS = {"stage": "10_stage.sas", "mart": "20_mart.sas", "qa": "30_qa.sas"}
-RUN_STEPS = ("ingest", "upload", "stage", "mart", "qa", "reconcile")
+REMOTE_DIRS = ("raw_csv", "raw", "stage", "mart", "qa", "reports")
+PROGRAMS = {
+    "stage": "10_stage.sas",
+    "mart": "20_mart.sas",
+    "qa": "30_qa.sas",
+    "report": "40_report.sas",
+}
+RUN_STEPS = ("ingest", "upload", "stage", "mart", "qa", "reconcile", "report")
+REPORT_TYPES = ("xlsx", "pdf")
 LIBRARIES = ("RAW", "STAGE", "MART", "QA")
 
 # PROC COMPARE result bits that mean the data differ: an observation or variable present
@@ -80,6 +88,42 @@ def sas_vars(cfg: Mapping[str, Any], run_id: str, year: int | None) -> dict[str,
         "qa_max_negative_pct": qa["max_negative_pct"],
         "qa_max_yoy_change": qa["max_yoy_change_pct"],
     }
+
+
+def report_year(cfg: Mapping[str, Any], year: int | None) -> int:
+    """The reporting year: --year if given, else report.default_year. Must be a data year."""
+    chosen = year or cfg.get("report", {}).get("default_year")
+    years = list(cfg["dataset"]["years"])
+    if chosen not in years:
+        raise StepFailed(EXIT_ERROR, f"report year {chosen} is not one of {years}")
+    return int(chosen)
+
+
+def report_states(cfg: Mapping[str, Any]) -> list[str]:
+    """report.states as SAS sees them: 'all' or a two-digit SP_STATE_CODE."""
+    states = []
+    for value in cfg.get("report", {}).get("states") or ["all"]:
+        text = str(value).strip().lower()
+        if text != "all":
+            text = text.zfill(2)
+            if not re.fullmatch(r"\d{2}", text):
+                raise StepFailed(
+                    EXIT_ERROR, f"report.states: '{value}' is not 'all' or a two-digit state code"
+                )
+        states.append(text)
+    return states
+
+
+def contains_account(path: Path, home: str) -> bool:
+    """True when a report file carries the server account name from a /home/<account> path."""
+    match = re.match(r"/home/([^/]+)", home)
+    if not match:
+        return False
+    account = match.group(1).encode()
+    if path.suffix == ".xlsx":
+        with zipfile.ZipFile(path) as book:
+            return any(account in book.read(name) for name in book.namelist())
+    return account in path.read_bytes()
 
 
 def raw_files(cfg: Mapping[str, Any], root: Path) -> dict[str, Path]:
@@ -208,6 +252,7 @@ class Pipeline:
         table.to_csv(self.run_dir / "reconciliation.csv", index=False)
 
         self.runner.send_table(kpis, "kpi_py")
+        self.runner.send_table(table, "kpi_recon")  # shown in the report
         criterion = min((v for v in tolerance.values() if v > 0), default=0)
         self.submit("kpi_compare", f"%kpi_compare(criterion={criterion})\n", record)
         code = int(float(self.runner.get_var("kpi_compare_rc") or 0))
@@ -223,6 +268,34 @@ class Pipeline:
         if failed:
             self.out(reconcile.format_table(table[table["status"] == "FAIL"]))
             raise StepFailed(EXIT_RECONCILE, f"{failed} of {len(table)} KPI values differ")
+
+    def report(self, record: dict[str, Any], year: int | None) -> None:
+        """Write the Excel and PDF reports on the server and copy them to reports/."""
+        chosen = report_year(self.cfg, year)
+        states = report_states(self.cfg)
+        home = sas_home(self.cfg)
+        files = []
+        for state in states:
+            self.runner.set_vars(report_year=chosen, report_state=state)
+            name = "report" if len(states) == 1 else f"report_{state}"
+            self.submit(name, self.program(PROGRAMS["report"]), record)
+            for kind in REPORT_TYPES:
+                filename = f"synpuf_report_{chosen}_{state}.{kind}"
+                remote = f"{home}/reports/{filename}"
+                if not self.runner.remote_size(remote):
+                    raise StepFailed(EXIT_ERROR, f"{filename} is missing or empty on the server")
+                local = self.root / "reports" / filename
+                self.runner.download(remote, local)
+                if not local.exists() or local.stat().st_size == 0:
+                    raise StepFailed(EXIT_ERROR, f"{filename} is missing or empty after download")
+                if contains_account(local, home):
+                    local.unlink()
+                    raise StepFailed(
+                        EXIT_ERROR, f"{filename} contains the server account name; file removed"
+                    )
+                files.append({"name": filename, "bytes": local.stat().st_size})
+                self.out(f"  wrote reports/{filename}")
+        record["files"] = files
 
     def row_counts(self, record: dict[str, Any]) -> None:
         libs = ", ".join(f"'{lib}'" for lib in LIBRARIES)
@@ -278,6 +351,9 @@ def execute(
         sas_steps = [s for s in steps if s != "ingest"]
         if sas_steps:
             sas_home(cfg)  # fail before connecting if the config is not usable
+        if "report" in steps:
+            report_year(cfg, year)
+            report_states(cfg)
         allowlist = log_gate.load_allowlist(root / "config" / "log_allowlist.txt")
         if "ingest" in steps:
             run_step("ingest", lambda record: _local_ingest(cfg, root, record))
@@ -292,6 +368,7 @@ def execute(
                 "mart": lambda record: pipeline.sas_program("mart", record),
                 "qa": pipeline.qa,
                 "reconcile": pipeline.reconcile,
+                "report": lambda record: pipeline.report(record, year),
             }
             for step in sas_steps:
                 run_step(step, actions[step])

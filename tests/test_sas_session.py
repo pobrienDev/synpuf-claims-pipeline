@@ -37,6 +37,10 @@ class FakeSession:
     def upload(self, local, remote, overwrite=True):
         return {"Success": self.upload_ok, "LOG": ""}
 
+    def download(self, local, remote, overwrite=True):
+        self.downloaded = (local, remote)
+        return {"Success": self.upload_ok, "LOG": ""}
+
     def endsas(self):
         self.ended = True
 
@@ -111,6 +115,18 @@ def test_remote_size(info, size):
     session = FakeSession()
     session.info = info
     assert runner_with(session).remote_size("/x/a.csv") == size
+
+
+def test_download_creates_the_folder_and_reports_failure(tmp_path):
+    session = FakeSession()
+    runner = runner_with(session)
+    target = tmp_path / "reports" / "r.pdf"
+    runner.download("/x/reports/r.pdf", target)
+    assert target.parent.is_dir()
+    assert session.downloaded == (str(target), "/x/reports/r.pdf")
+    session.upload_ok = False
+    with pytest.raises(SasError, match="download of r.pdf failed"):
+        runner.download("/x/reports/r.pdf", target)
 
 
 def test_failed_upload_is_an_error(tmp_path):

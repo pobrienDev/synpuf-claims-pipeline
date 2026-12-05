@@ -95,5 +95,11 @@ class SasRunner:
         if not result.get("Success"):
             raise SasError(f"upload of {local.name} failed")
 
+    def download(self, remote: str, local: Path) -> None:
+        local.parent.mkdir(parents=True, exist_ok=True)
+        result = self.sas.download(str(local), remote, overwrite=True)
+        if not result.get("Success"):
+            raise SasError(f"download of {local.name} failed")
+
     def close(self) -> None:
         self.sas.endsas()
