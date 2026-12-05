@@ -4,7 +4,7 @@ A SAS + Python pipeline for CMS DE-SynPUF synthetic Medicare claims: SAS builds 
 analysis tables and reports, checks its own output, and Python independently recomputes
 the key numbers so every published figure is verified two ways.
 
-**Status: work in progress.** The data download step, CI and SAS linter work; the SAS
+**Status: work in progress.** The data download step, SAS log gate, CI and SAS linter work; the SAS
 programs and the rest of the orchestrator are not built yet.
 
 The data is public and synthetic (no PHI). CMS states it has very limited inferential
@@ -51,6 +51,18 @@ gitignored `data/` folder, checks each zip against the SHA-256 pinned in
 `config/checksums.json`, extracts the CSVs and writes `data/manifest.json` with checksums
 and row counts. `ingest --pin` records fresh checksums; use it only when CMS has knowingly
 changed a file.
+
+## Checking a SAS log
+
+```bash
+python -m pipeline gate my_run.log
+```
+
+`gate` scans saved SAS logs and exits with code 3 if it finds a problem. It blocks on
+every ERROR and WARNING and on NOTEs that usually mean wrong data: uninitialized variables,
+many-to-many merges, invalid data, implicit type conversions and division by zero.
+Messages known to be harmless can be approved in `config/log_allowlist.txt`; ERRORs cannot.
+Log files are gitignored.
 
 ## Secrets and data
 
