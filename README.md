@@ -86,6 +86,10 @@ python -m pipeline report --year 2010
 Files are named `reports/synpuf_report_<year>_<state>.xlsx` and `.pdf`; the folder is
 gitignored.
 
+A sample from a real run (2009, all states) is committed:
+[PDF](reports/sample/synpuf_report_2009_all.pdf) and
+[Excel](reports/sample/synpuf_report_2009_all.xlsx).
+
 Each run writes `runs/<run_id>/` (gitignored): `manifest.json` with timings, row counts and
 results, the SAS logs, `qa_results.csv` and `reconciliation.csv`. The manifest is written
 even when the run fails.
