@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import zipfile
 from pathlib import Path
 
 import pandas as pd
@@ -16,7 +17,7 @@ FIXTURES = Path(__file__).parent / "fixtures"
 RUN_ID = "RUN1"
 CLEAN_LOG = "NOTE: The data set WORK.A has 1 observations and 1 variables.\n"
 BAD_LOG = "NOTE: Variable z is uninitialized.\n"
-SAS_STEPS = ("upload", "stage", "mart", "qa", "reconcile")
+SAS_STEPS = ("upload", "stage", "mart", "qa", "reconcile", "report")
 
 
 @pytest.fixture
@@ -39,7 +40,7 @@ def project(tmp_path):
     macros = tmp_path / "sas" / "macros"
     macros.mkdir(parents=True)
     (macros / "to_date.sas").write_text("%macro to_date(var); %mend to_date;\n")
-    for name in ("00_setup", "10_stage", "20_mart", "30_qa"):
+    for name in ("00_setup", "10_stage", "20_mart", "30_qa", "40_report"):
         (tmp_path / "sas" / f"{name}.sas").write_text(f"/* program {name} */\n")
     raw = tmp_path / "data" / "raw"
     raw.mkdir(parents=True)
@@ -58,11 +59,15 @@ class FakeRunner:
         self.logs_by_marker: dict[str, str] = {}
         self.uploads: list[str] = []
         self.sent: dict[str, pd.DataFrame] = {}
+        self.downloads: list[str] = []
+        self.report_bytes = b"report"
         self.closed = False
         self.remote_sizes = {
             f"/srv/test/synpuf/raw_csv/{p.name}": p.stat().st_size
             for p in run.raw_files(cfg, project).values()
         }
+        for kind in run.REPORT_TYPES:
+            self.remote_sizes[f"/srv/test/synpuf/reports/synpuf_report_2009_all.{kind}"] = 6
         self.tables = {
             ("qa", "results"): pd.DataFrame(
                 {
@@ -101,6 +106,11 @@ class FakeRunner:
     def upload(self, local, remote):
         self.uploads.append(remote)
         self.remote_sizes[remote] = Path(local).stat().st_size
+
+    def download(self, remote, local):
+        self.downloads.append(remote)
+        Path(local).parent.mkdir(parents=True, exist_ok=True)
+        Path(local).write_bytes(self.report_bytes)
 
     def close(self):
         self.closed = True
@@ -143,10 +153,10 @@ def test_full_run_passes_and_records_every_step(project):
 
 def test_config_is_pushed_into_sas_before_any_code_runs(project):
     runner = FakeRunner(project)
-    execute(project, runner, year=2010)
+    execute(project, runner, year=2008)
     assert runner.vars["home"] == "/srv/test/synpuf"
     assert runner.vars["run_id"] == RUN_ID
-    assert runner.vars["report_year"] == "2010"
+    assert runner.vars["report_year"] == "2008"
     assert runner.vars["qa_min_rows_bene"] == "5"
     assert runner.vars["qa_max_null_from_dt"] == "0.1"
     assert runner.vars["qa_max_negative_pct"] == "1"
@@ -166,9 +176,10 @@ def test_programs_run_in_order_and_logs_are_saved(project):
     runner = FakeRunner(project)
     execute(project, runner)
     programs = [c for c in runner.submitted if c.startswith("/* program")]
-    assert [p.split()[2] for p in programs] == ["10_stage", "20_mart", "30_qa"]
+    assert [p.split()[2] for p in programs] == ["10_stage", "20_mart", "30_qa", "40_report"]
     saved = {p.name for p in (project / "runs" / RUN_ID).iterdir()}
-    assert {"setup.log", "stage.log", "mart.log", "qa.log", "kpi_compare.log"} <= saved
+    logs = {"setup.log", "stage.log", "mart.log", "qa.log", "kpi_compare.log", "report.log"}
+    assert logs <= saved
     assert {"qa_results.csv", "reconciliation.csv", "manifest.json"} <= saved
 
 
@@ -326,7 +337,7 @@ def test_cli_dry_run_lists_the_steps_without_connecting(project, capsys):
     args = argparse.Namespace(command="run", dry_run=True, year=None)
     assert cli._sas(args, root=project) == cli.EXIT_OK
     assert capsys.readouterr().out.strip() == (
-        "would run: ingest, upload, stage, mart, qa, reconcile"
+        "would run: ingest, upload, stage, mart, qa, reconcile, report"
     )
     assert not (project / "runs").exists()
 
@@ -339,9 +350,93 @@ def test_cli_stage_command_runs_the_stage_step(project, capsys):
     assert "run passed" in capsys.readouterr().out
 
 
-def test_report_command_is_not_built_yet(capsys):
-    assert cli.main(["report"]) == cli.EXIT_ERROR
-    assert "not implemented yet" in capsys.readouterr().err
+# ---- reports --------------------------------------------------------------------
+
+
+def test_report_step_downloads_both_files_and_records_them(project):
+    runner = FakeRunner(project)
+    code, manifest, out = execute(project, runner)
+    assert code == cli.EXIT_OK
+    names = ["synpuf_report_2009_all.xlsx", "synpuf_report_2009_all.pdf"]
+    assert [Path(r).name for r in runner.downloads] == names
+    assert all((project / "reports" / n).read_bytes() == b"report" for n in names)
+    record = {s["name"]: s for s in manifest["steps"]}["report"]
+    assert record["files"] == [{"name": n, "bytes": 6} for n in names]
+    assert runner.vars["report_state"] == "all"
+    assert list(runner.sent["kpi_recon"].columns)[-1] == "status"
+    assert "wrote reports/synpuf_report_2009_all.pdf" in out
+
+
+def test_report_uses_the_year_given_on_the_command_line(project):
+    runner = FakeRunner(project)
+    for kind in run.REPORT_TYPES:
+        runner.remote_sizes[f"/srv/test/synpuf/reports/synpuf_report_2008_all.{kind}"] = 6
+    code, _, _ = execute(project, runner, steps=("report",), year=2008)
+    assert code == cli.EXIT_OK
+    assert runner.vars["report_year"] == "2008"
+    assert (project / "reports" / "synpuf_report_2008_all.xlsx").exists()
+
+
+def test_report_runs_once_per_state(project):
+    config = project / "config" / "pipeline.yaml"
+    config.write_text(config.read_text().replace("2009\n", "2009\n  states: [5, '36']\n"))
+    runner = FakeRunner(project)
+    for state in ("05", "36"):
+        for kind in run.REPORT_TYPES:
+            runner.remote_sizes[f"/srv/test/synpuf/reports/synpuf_report_2009_{state}.{kind}"] = 6
+    code, manifest, _ = execute(project, runner, steps=("report",))
+    assert code == cli.EXIT_OK
+    assert len(runner.downloads) == 4
+    assert {"report_05.log", "report_36.log"} <= {
+        p.name for p in (project / "runs" / RUN_ID).iterdir()
+    }
+
+
+def test_missing_report_file_fails_the_run(project):
+    runner = FakeRunner(project)
+    del runner.remote_sizes["/srv/test/synpuf/reports/synpuf_report_2009_all.pdf"]
+    code, manifest, out = execute(project, runner)
+    assert code == cli.EXIT_ERROR
+    assert "synpuf_report_2009_all.pdf is missing or empty on the server" in out
+    assert manifest["steps"][-1]["name"] == "report"
+
+
+def test_empty_download_fails_the_run(project):
+    runner = FakeRunner(project)
+    runner.report_bytes = b""
+    code, _, out = execute(project, runner)
+    assert code == cli.EXIT_ERROR
+    assert "missing or empty after download" in out
+
+
+def test_bad_report_year_or_state_is_rejected_before_connecting(project):
+    connected = []
+    cfg = load_config(project / "config" / "pipeline.yaml")
+    kwargs = dict(command="report", connect=connected.append, run_id=RUN_ID, out=lambda _: None)
+    assert run.execute(("report",), cfg, project, year=1999, **kwargs) == cli.EXIT_ERROR
+    cfg["report"]["states"] = ["Ohio"]
+    assert run.execute(("report",), cfg, project, **kwargs) == cli.EXIT_ERROR
+    assert connected == []
+
+
+def test_report_carrying_the_server_account_name_is_removed(tmp_path):
+    pdf = tmp_path / "r.pdf"
+    pdf.write_bytes(b"%PDF /Author (u00000000)")
+    assert run.contains_account(pdf, "/home/u00000000/synpuf")
+    assert not run.contains_account(pdf, "/home/someone/synpuf")
+    assert not run.contains_account(pdf, "/srv/test/synpuf")
+    book = tmp_path / "r.xlsx"
+    with zipfile.ZipFile(book, "w") as z:
+        z.writestr("docProps/core.xml", "<dc:creator>u00000000</dc:creator>")
+    assert run.contains_account(book, "/home/u00000000/synpuf")
+
+
+def test_cli_report_command_reconciles_then_reports(project, capsys):
+    runner = FakeRunner(project)
+    args = argparse.Namespace(command="report", dry_run=False, year=None)
+    assert cli._sas(args, root=project, connect=lambda cfgname: runner) == cli.EXIT_OK
+    assert "reconcile" in capsys.readouterr().out
+    assert len(runner.downloads) == 2
 
 
 # ---- manifest ---------------------------------------------------------------------

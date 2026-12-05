@@ -5,8 +5,8 @@ analysis tables and reports, checks its own output, and Python independently rec
 the key numbers so every published figure is verified two ways.
 
 **Status: work in progress.** One command runs the pipeline end to end: download, upload,
-RAW, STAGE and MART tables in SAS, 44 QA checks, and reconciliation of 24 KPI values against
-pandas. The Excel and PDF reports are not built yet.
+RAW, STAGE and MART tables in SAS, 44 QA checks, reconciliation of 24 KPI values against
+pandas, and an Excel and PDF report.
 
 The data is public and synthetic (no PHI). CMS states it has very limited inferential
 value, so this project is about engineering, not statistical conclusions.
@@ -66,10 +66,25 @@ It runs these steps in order and stops at the first failure:
 | `mart` | Build the MART tables and `MART.KPI_SAS` |
 | `qa` | Run the QA checks into `QA.RESULTS`; every check must be PASS |
 | `reconcile` | Compare the SAS KPIs with pandas, in Python and with `PROC COMPARE` |
+| `report` | Write the Excel and PDF reports with `%run_report` and copy them to `reports/` |
 
 The config is pushed into SAS as macro variables, and every SAS log is scanned by the log
 gate before the next step starts. A full run takes about a minute once the data is uploaded.
 `stage`, `mart` and `qa` are also commands of their own, for rerunning one layer.
+
+The report covers one year and one geography: enrollment, inpatient use, 30-day
+readmissions, cost by chronic-condition bucket, the QA results, the SAS-against-pandas
+reconciliation table and the run details. The Excel file has one sheet per section; the PDF
+has a title page. The year is `report.default_year` in the config, or `--year`:
+
+```bash
+python -m pipeline report --year 2010
+```
+
+`report` reconciles the KPIs again and rewrites the files without rebuilding the tables.
+`report.states` lists the geographies, one report each: `all`, or state codes such as `'05'`.
+Files are named `reports/synpuf_report_<year>_<state>.xlsx` and `.pdf`; the folder is
+gitignored.
 
 Each run writes `runs/<run_id>/` (gitignored): `manifest.json` with timings, row counts and
 results, the SAS logs, `qa_results.csv` and `reconciliation.csv`. The manifest is written
@@ -78,7 +93,7 @@ even when the run fails.
 | Exit code | Meaning |
 | --- | --- |
 | 0 | Success |
-| 1 | Other error (configuration, missing file, failed upload) |
+| 1 | Other error (configuration, missing file, failed upload, missing report) |
 | 2 | A QA check failed |
 | 3 | The log gate blocked a SAS log |
 | 4 | A KPI differs between SAS and pandas |

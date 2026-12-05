@@ -15,6 +15,8 @@
 %default(home, %sysget(HOME)/synpuf)
 %default(sample, 1)
 %default(run_id, manual)
+%default(report_year, 2009)
+%default(report_state, all)
 
 /* QA limits. Keep these equal to the qa section of config/pipeline.yaml. */
 %default(qa_min_rows_bene, 100000)
