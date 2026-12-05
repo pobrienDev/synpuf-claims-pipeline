@@ -74,6 +74,21 @@ stays that began before the data window) count in no year.
 - Negative amounts are kept as they are.
 - The denominator is Part A months even though outpatient and carrier are Part B services.
 
+## KPI table shape
+
+Both implementations write their results in the same shape, one row per value:
+
+| Column | Content |
+| --- | --- |
+| `kpi` | `K1` to `K5` |
+| `year` | 2008, 2009 or 2010 |
+| `bucket` | `ALL` for K1-K4; `0`, `1-2`, `3-4` or `5+` for K5 |
+| `value` | the number; missing when the denominator is zero |
+
+Every year has all eight rows (K1-K4 and the four K5 buckets), so a full run has 24 rows.
+SAS writes this as `MART.KPI_SAS`. A value missing on both sides counts as a match; a value
+missing on one side only is a failure.
+
 ## Reference values
 
 From an exploratory pandas profile on 2026-12-04, following the text above. They are a
