@@ -73,6 +73,7 @@ python -m pipeline gate my_run.log
 every ERROR and WARNING and on NOTEs that usually mean wrong data: uninitialized variables,
 many-to-many merges, invalid data, implicit type conversions and division by zero.
 Messages known to be harmless can be approved in `config/log_allowlist.txt`; ERRORs cannot.
+It reads plain-text logs and the HTML file that SAS Studio's Log tab downloads.
 Log files are gitignored.
 
 ## Secrets and data

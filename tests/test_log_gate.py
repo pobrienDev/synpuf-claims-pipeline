@@ -1,7 +1,8 @@
 """Log gate tests.
 
-The sample logs are written by hand from SAS's standard message wording. They have not
-been captured from a real ODA session yet; re-check them against real logs in Phase 5.
+Most sample logs are written by hand from SAS's standard message wording.
+tests/fixtures/logs/sas_studio_clean.html is a real log downloaded from SAS Studio on ODA.
+No real log containing an ERROR or WARNING has been checked yet.
 """
 
 import argparse
@@ -11,7 +12,16 @@ from pathlib import Path
 import pytest
 
 from pipeline import cli
-from pipeline.log_gate import LogGateError, format_report, load_allowlist, messages, scan_log
+from pipeline.log_gate import (
+    LogGateError,
+    format_report,
+    load_allowlist,
+    messages,
+    scan_log,
+    to_text,
+)
+
+REAL_HTML_LOG = Path(__file__).parent / "fixtures" / "logs" / "sas_studio_clean.html"
 
 CLEAN_LOG = """\
 1          data stage.bene;
@@ -260,3 +270,82 @@ def test_cli_gate_reports_bad_allowlist(project, capsys):
 def test_cli_parses_gate_command():
     args = cli.build_parser().parse_args(["gate", "a.log", "b.log"])
     assert args.logs == [Path("a.log"), Path("b.log")]
+
+
+# ---- SAS Studio format: leading space and HTML download ------------------------
+
+STUDIO_TEXT = (
+    " 69         data work.test2;\n"
+    " 70           y = z + 1;\n"
+    " 71         run;\n"
+    " \n"
+    " NOTE: Variable z is uninitialized.\n"
+    " NOTE: Missing values were generated as a result of performing an operation on "
+    "missing values.\n"
+    "       Each place is given by: (Number of times) at (Line):(Column).\n"
+    "       1 at 70:9\n"
+    " NOTE: The data set WORK.TEST2 has 1 observations and 2 variables.\n"
+    " 72         \n"
+)
+
+
+def test_messages_with_sas_studio_leading_space_are_found():
+    assert rules(STUDIO_TEXT) == [("BLOCK", "uninitialized"), ("WARN", "missing_generated")]
+
+
+def test_source_line_right_after_a_message_does_not_join_it():
+    log = " NOTE: Variable z is uninitialized.\n 72         data next; set a; run;\n"
+    assert list(messages(log)) == [(1, "NOTE: Variable z is uninitialized.")]
+
+
+def test_real_sas_studio_html_log_passes():
+    text = to_text(REAL_HTML_LOG.read_text(encoding="utf-8"))
+    assert " NOTE: The data set WORK.TEST has 1 observations and 1 variables." in text.splitlines()
+    assert "<div" not in text
+    notes = [m for _, m in messages(text)]
+    assert len(notes) == 2 and notes[1].startswith("NOTE: DATA statement used")
+    result = scan(REAL_HTML_LOG.read_text(encoding="utf-8"))
+    assert result.findings == () and result.passed
+
+
+def test_html_log_with_a_problem_is_blocked():
+    """The real log with one synthetic NOTE line added in SAS Studio's own markup."""
+    html_log = REAL_HTML_LOG.read_text(encoding="utf-8")
+    marker = '<div class="sasNote" id="sasLogNote2_'
+    assert marker in html_log
+    planted = '<div class="sasNote"> NOTE: Variable z is uninitialized.</div>'
+    result = scan(html_log.replace(marker, planted + marker, 1))
+    assert [(f.status, f.rule) for f in result.findings] == [("BLOCK", "uninitialized")]
+
+
+def test_html_entities_and_inline_tags_are_decoded():
+    html_log = (
+        "<!DOCTYPE HTML><html><body><pre>"
+        '<div class="sasSource"> 1    data a; if x &lt; 1 &amp; y &gt; 2; run;</div>'
+        '<div class="sasWarning"> WARNING: Variable <b>A&amp;B</b> not found.</div>'
+        "</pre></body></html>"
+    )
+    assert to_text(html_log).splitlines() == [
+        " 1    data a; if x < 1 & y > 2; run;",
+        " WARNING: Variable A&B not found.",
+    ]
+    assert rules(html_log) == [("BLOCK", "warning")]
+
+
+def test_html_without_log_lines_is_rejected():
+    with pytest.raises(LogGateError, match="no log lines"):
+        to_text("<html><body><p>Session expired</p></body></html>")
+
+
+def test_plain_text_is_left_alone():
+    assert to_text(CLEAN_LOG) == CLEAN_LOG
+
+
+def test_cli_gate_reads_html_log_and_reports_unusable_html(project, capsys):
+    (project / "studio.html").write_bytes(REAL_HTML_LOG.read_bytes())
+    assert run_gate(project, "studio.html") == cli.EXIT_OK
+    assert "log gate passed for studio.html: 0 blocking" in capsys.readouterr().out
+
+    (project / "other.html").write_text("<html><body>Session expired</body></html>")
+    assert run_gate(project, "other.html") == cli.EXIT_ERROR
+    assert "no log lines" in capsys.readouterr().err
