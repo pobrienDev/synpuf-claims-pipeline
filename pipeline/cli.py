@@ -1,6 +1,6 @@
 """Command-line entry point: python -m pipeline <command> [--year YYYY] [--dry-run].
 
-`ingest` works. The other commands are wired up in plan Phase 5.
+`ingest` and `gate` work. The other commands are wired up in plan Phase 5.
 """
 
 from __future__ import annotations
@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 
 from pipeline import ingest as ingest_step
+from pipeline import log_gate
 from pipeline.config import ROOT, load_config
 
 EXIT_OK = 0
@@ -46,6 +47,8 @@ def build_parser() -> argparse.ArgumentParser:
             cmd.add_argument(
                 "--force", action="store_true", help="download again even if a valid zip exists"
             )
+    gate = sub.add_parser("gate", help="scan saved SAS log files with the log gate")
+    gate.add_argument("logs", nargs="+", type=Path, metavar="LOG", help="SAS log file to scan")
     return parser
 
 
@@ -80,9 +83,30 @@ def _ingest(args: argparse.Namespace, root: Path = ROOT) -> int:
     return EXIT_OK
 
 
+def _gate(args: argparse.Namespace, root: Path = ROOT) -> int:
+    try:
+        allowlist = log_gate.load_allowlist(root / "config" / "log_allowlist.txt")
+    except log_gate.LogGateError as exc:
+        print(f"log gate: {exc}", file=sys.stderr)
+        return EXIT_ERROR
+    passed = True
+    for path in args.logs:
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError as exc:
+            print(f"log gate: cannot read {path}: {exc.strerror}", file=sys.stderr)
+            return EXIT_ERROR
+        result = log_gate.scan_log(text, allowlist)
+        print(log_gate.format_report(result, source=path.name))
+        passed = passed and result.passed
+    return EXIT_OK if passed else EXIT_LOG_GATE
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "ingest":
         return _ingest(args)
+    if args.command == "gate":
+        return _gate(args)
     print(f"'{args.command}' is not implemented yet (plan Phase 5).", file=sys.stderr)
     return EXIT_ERROR
