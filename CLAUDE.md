@@ -23,3 +23,5 @@ the SynPUF Claims Pipeline Plan PDF is the project reference. follow it, and say
 before opening a pull request, run all four checks locally and report the results: `bash tools/check_sensitive.sh --all`, `ruff check .`, `pytest -q`, `python tools/sas_lint.py sas/`.
 
 the guard's rules live in `tools/check_sensitive.sh` only; the pre-commit hook and CI both call it, so change rules there and nowhere else.
+
+`docs/kpis.md` is the source of truth for KPI logic. change a definition there first, then the code; the SAS and pandas sides follow the text, never each other.
