@@ -25,3 +25,5 @@ before opening a pull request, run all four checks locally and report the result
 the guard's rules live in `tools/check_sensitive.sh` only; the pre-commit hook and CI both call it, so change rules there and nowhere else.
 
 `docs/kpis.md` is the source of truth for KPI logic. change a definition there first, then the code; the SAS and pandas sides follow the text, never each other.
+
+if no CI run has started about three minutes after opening or updating a pull request, close and reopen the pull request to re-trigger it, and say that you did.
