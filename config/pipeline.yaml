@@ -1,0 +1,23 @@
+# Single source of configuration for Python and SAS (plan ADR-06).
+# Machine-specific values (your real ODA home) go in config/pipeline.local.yaml,
+# which is gitignored. Never put a real ODA user id in this file.
+
+dataset:
+  sample: 1
+  years: [2008, 2009, 2010]
+  base_url: ""          # TODO Phase 1: exact file URLs from the CMS DE-SynPUF Sample 1 page
+
+sas:
+  cfgname: oda
+  home: /home/u00000000/synpuf   # placeholder; override in pipeline.local.yaml
+
+report:
+  default_year: 2009
+  states: [all]         # or SP_STATE_CODE values
+
+qa:
+  min_rows: {stage.bene_year: 100000, stage.ip_claims: 10000}
+  max_null_pct: {DESYNPUF_ID: 0, CLM_FROM_DT: 0}
+
+reconcile:
+  tolerance: {K1: 0, K2: 0, K3: 0.01, K4: 0.0001, K5: 0.01}

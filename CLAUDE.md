@@ -19,3 +19,7 @@ the real ODA home path goes in `config/*.local.yaml` (gitignored). committed fil
 commit with the GitHub noreply email, never a personal address.
 
 the SynPUF Claims Pipeline Plan PDF is the project reference. follow it, and say so when something deviates from it.
+
+before opening a pull request, run all four checks locally and report the results: `bash tools/check_sensitive.sh --all`, `ruff check .`, `pytest -q`, `python tools/sas_lint.py sas/`.
+
+the guard's rules live in `tools/check_sensitive.sh` only; the pre-commit hook and CI both call it, so change rules there and nowhere else.
