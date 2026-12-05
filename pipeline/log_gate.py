@@ -5,12 +5,17 @@ ERROR, WARNING and NOTE message. A message is its first line plus any indented
 continuation lines, joined, so wording that SAS wraps onto a second line still matches.
 Echoed source code is ignored: only messages are checked.
 
+Two log formats are read: plain text, and the HTML file SAS Studio offers as its log
+download. SAS Studio puts one space in front of every log line, so a single leading
+space is allowed before a message.
+
 Harmless messages can be approved in config/log_allowlist.txt (one regex per line, each
 with a comment above it saying why). ERRORs can never be allowlisted.
 """
 
 from __future__ import annotations
 
+import html
 import re
 from collections import Counter
 from collections.abc import Iterator, Sequence
@@ -20,7 +25,10 @@ from pathlib import Path
 BLOCK = "block"
 WARN = "warn"
 
-_MESSAGE_START = re.compile(r"^(ERROR|WARNING|NOTE)(?: \d+-\d+)?:")
+_MESSAGE_START = re.compile(r"^ ?(ERROR|WARNING|NOTE)(?: \d+-\d+)?:")
+_HTML_START = re.compile(r"^\s*<(!doctype html|html)\b", re.IGNORECASE)
+_HTML_LINE = re.compile(r"<div\b[^>]*>(.*?)</div>", re.DOTALL | re.IGNORECASE)
+_HTML_TAG = re.compile(r"<[^>]+>")
 
 
 class LogGateError(ValueError):
@@ -127,8 +135,22 @@ class GateResult:
         return {status: dict(sorted(rules.items())) for status, rules in tally.items()}
 
 
+def to_text(log: str) -> str:
+    """Return the log as plain text. A SAS Studio HTML log has one <div> per log line."""
+    if not _HTML_START.match(log):
+        return log
+    lines = _HTML_LINE.findall(log)
+    if not lines:
+        raise LogGateError("HTML log has no log lines; expected SAS Studio's log download")
+    return "\n".join(html.unescape(_HTML_TAG.sub("", line)) for line in lines)
+
+
 def messages(log_text: str) -> Iterator[tuple[int, str]]:
-    """Yield (line number, single-spaced text) for each ERROR, WARNING or NOTE message."""
+    """Yield (line number, single-spaced text) for each ERROR, WARNING or NOTE message.
+
+    A continuation line starts with at least two spaces. Echoed source lines start with
+    a line number after at most one space, so they never join a message.
+    """
     start = 0
     parts: list[str] = []
     for number, line in enumerate(log_text.splitlines(), start=1):
@@ -136,7 +158,7 @@ def messages(log_text: str) -> Iterator[tuple[int, str]]:
             if parts:
                 yield start, " ".join(parts)
             start, parts = number, [line.strip()]
-        elif parts and line[:1] in (" ", "\t") and line.strip():
+        elif parts and (line[:2].isspace() or line[:1] == "\t") and line.strip():
             parts.append(line.strip())
         elif parts:
             yield start, " ".join(parts)
@@ -171,7 +193,7 @@ def load_allowlist(path: Path) -> list[re.Pattern[str]]:
 
 def scan_log(log_text: str, allowlist: Sequence[re.Pattern[str]] = ()) -> GateResult:
     findings = []
-    for line, text in messages(log_text):
+    for line, text in messages(to_text(log_text)):
         rule = next((r for r in RULES if r.pattern.search(text)), None)
         if rule is None:
             continue

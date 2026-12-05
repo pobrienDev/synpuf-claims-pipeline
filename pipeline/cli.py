@@ -103,7 +103,11 @@ def _gate(args: argparse.Namespace, root: Path = ROOT) -> int:
         except OSError as exc:
             print(f"log gate: cannot read {path}: {exc.strerror}", file=sys.stderr)
             return EXIT_ERROR
-        result = log_gate.scan_log(text, allowlist)
+        try:
+            result = log_gate.scan_log(text, allowlist)
+        except log_gate.LogGateError as exc:
+            print(f"log gate: {path.name}: {exc}", file=sys.stderr)
+            return EXIT_ERROR
         print(log_gate.format_report(result, source=path.name))
         passed = passed and result.passed
     return EXIT_OK if passed else EXIT_LOG_GATE
