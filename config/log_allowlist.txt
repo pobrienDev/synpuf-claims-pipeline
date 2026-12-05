@@ -1,0 +1,2 @@
+# SAS log lines that the log gate should not block (plan section 5.5).
+# One regex per line. Every entry needs a comment above it explaining why it is harmless.
