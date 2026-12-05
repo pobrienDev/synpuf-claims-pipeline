@@ -1,0 +1,61 @@
+# ---------------------------------------------------------------------------
+# Sensitive data and secrets: never commit (plan ADR-09).
+# .githooks/pre-commit enforces the same rules even if a file is force-added.
+# ---------------------------------------------------------------------------
+
+# Credentials
+_authinfo
+.authinfo
+*.authinfo
+.netrc
+sascfg_personal.py
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+credentials*.json
+secrets*.y*ml
+
+# Machine-specific config (real ODA home path / user id goes here, not in pipeline.yaml)
+config/*.local.yaml
+config/*.local.yml
+
+# Data: rebuilt from CMS by the ingest step
+data/
+*.sas7bdat
+*.sas7bcat
+*.sas7bndx
+*.xpt
+*.zip
+*.csv
+!tests/fixtures/**/*.csv
+
+# Run outputs and SAS logs (can contain ODA user id and paths)
+runs/
+*.log
+*.lst
+reports/*
+!reports/sample/
+
+# ---------------------------------------------------------------------------
+# Tooling
+# ---------------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.ipynb_checkpoints/
+.DS_Store
+.idea/
+.vscode/
+.claude/settings.local.json

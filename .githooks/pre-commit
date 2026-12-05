@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# Blocks commits that contain data files, credentials or machine-specific ids.
+# Enable once per clone:  git config core.hooksPath .githooks
+set -uo pipefail
+
+MAX_BYTES=$((2 * 1024 * 1024))
+fail=0
+block() { printf 'BLOCKED  %s\n' "$1" >&2; fail=1; }
+
+# ---- 1. File paths, types and sizes ---------------------------------------
+while IFS= read -r -d '' f; do
+  lower=$(printf '%s' "$f" | tr '[:upper:]' '[:lower:]')
+  base=${lower##*/}
+
+  case "$lower" in
+    data/*|*/data/*|runs/*) block "$f  (data/run output directory)" ;;
+  esac
+
+  case "$base" in
+    .env.example) ;;
+    _authinfo|.authinfo|*.authinfo|.netrc|sascfg_personal.py|.env|.env.*|credentials*.json|secrets*.yml|secrets*.yaml|*.local.yaml|*.local.yml)
+      block "$f  (credential or machine-specific config file)" ;;
+  esac
+
+  case "$base" in
+    *.sas7bdat|*.sas7bcat|*.sas7bndx|*.xpt|*.zip|*.pem|*.key|*.p12|*.pfx|*.log|*.lst)
+      block "$f  (data, key or log file type)" ;;
+    *.csv)
+      case "$lower" in
+        tests/fixtures/*) ;;
+        *) block "$f  (CSV outside tests/fixtures/)" ;;
+      esac ;;
+  esac
+
+  size=$(git cat-file -s ":$f" 2>/dev/null || echo 0)
+  if [ "$size" -gt "$MAX_BYTES" ]; then
+    block "$f  (${size} bytes, over 2 MB limit)"
+  fi
+done < <(git diff --cached --name-only --diff-filter=ACMR -z)
+
+# ---- 2. Content of added lines --------------------------------------------
+added=$(git diff --cached -U0 --no-color --diff-filter=ACMR | grep -E '^\+' | grep -vE '^\+\+\+ ' || true)
+
+scan() { # $1 = label, $2 = extended regex, $3 = optional grep flags
+  local hits
+  hits=$(printf '%s\n' "$added" | grep -nE ${3:-} -- "$2" || true)
+  if [ -n "$hits" ]; then
+    block "$1"
+    printf '%s\n' "$hits" | cut -c1-80 | sed 's/^/           /' >&2
+  fi
+}
+
+scan "GitHub token"            'gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}'
+scan "AWS access key id"       'AKIA[0-9A-Z]{16}'
+scan "private key block"       '-----BEGIN [A-Z ]*PRIVATE KEY-----'
+scan "authinfo-style login"    'user[[:space:]]+[^[:space:]]+[[:space:]]+password[[:space:]]+[^[:space:]]+' -i
+scan "hard-coded secret value" "(password|passwd|secret|api[_-]?key|token)[[:space:]]*[:=][[:space:]]*['\"][^'\"]{8,}['\"]" -i
+
+# Real ODA home paths are /home/u + digits; only the all-zero placeholder is allowed.
+oda=$(printf '%s\n' "$added" | grep -oE '/home/u[0-9]{5,}' | grep -v '^/home/u0*$' || true)
+if [ -n "$oda" ]; then
+  block "real ODA home path (use the /home/u00000000 placeholder; put the real one in config/*.local.yaml)"
+fi
+
+if [ "$fail" -ne 0 ]; then
+  printf '\nCommit stopped: sensitive or disallowed content is staged. Unstage it (git restore --staged <file>) and retry.\n' >&2
+  exit 1
+fi
+exit 0

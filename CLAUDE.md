@@ -8,3 +8,14 @@ always state what effort to be on before we continue on to the next task.
 
 if you notice something that needs to be added as instruction then add it to claude.md
 
+
+
+never commit sensitive data: credentials, data files, SAS logs, run outputs or the real ODA user id. never get past the commit guard with `git add -f` or `--no-verify`, and never weaken it without asking.
+
+after a fresh clone, run `git config core.hooksPath .githooks` to switch the commit guard on.
+
+the real ODA home path goes in `config/*.local.yaml` (gitignored). committed files use the `/home/u00000000` placeholder.
+
+commit with the GitHub noreply email, never a personal address.
+
+the SynPUF Claims Pipeline Plan PDF is the project reference. follow it, and say so when something deviates from it.
