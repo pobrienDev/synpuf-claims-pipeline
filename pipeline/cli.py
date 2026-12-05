@@ -1,6 +1,6 @@
 """Command-line entry point: python -m pipeline <command> [--year YYYY] [--dry-run].
 
-`ingest` and `gate` work. The other commands are wired up in plan Phase 5.
+`ingest`, `gate` and `reconcile` work. The other commands are wired up in plan Phase 5.
 """
 
 from __future__ import annotations
@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 from pipeline import ingest as ingest_step
-from pipeline import log_gate
+from pipeline import log_gate, reconcile
 from pipeline.config import ROOT, load_config
 
 EXIT_OK = 0
@@ -46,6 +46,13 @@ def build_parser() -> argparse.ArgumentParser:
             )
             cmd.add_argument(
                 "--force", action="store_true", help="download again even if a valid zip exists"
+            )
+        if name == "reconcile":
+            cmd.add_argument(
+                "--sas-kpis",
+                type=Path,
+                metavar="FILE",
+                help="CSV export of the SAS KPI table (kpi, year, bucket, value) to compare with",
             )
     gate = sub.add_parser("gate", help="scan saved SAS log files with the log gate")
     gate.add_argument("logs", nargs="+", type=Path, metavar="LOG", help="SAS log file to scan")
@@ -102,11 +109,50 @@ def _gate(args: argparse.Namespace, root: Path = ROOT) -> int:
     return EXIT_OK if passed else EXIT_LOG_GATE
 
 
+def _reconcile(args: argparse.Namespace, root: Path = ROOT) -> int:
+    try:
+        cfg = load_config(root / "config" / "pipeline.yaml")
+        years = [args.year] if args.year else list(cfg["dataset"]["years"])
+        members = {f.name: Path(f.member).name for f in ingest_step.source_files(cfg)}
+        raw = root / cfg["dataset"].get("data_dir", "data") / "raw"
+        missing = [n for n in ["inpatient", *(f"bene_{y}" for y in years)] if n not in members]
+        if missing:
+            raise reconcile.ReconcileError(f"config has no dataset.files entry for {missing}")
+        if args.dry_run:
+            print(f"would compute K1-K5 for {years} from {raw.relative_to(root)}")
+            return EXIT_OK
+        kpis = reconcile.compute_kpis(
+            reconcile.read_beneficiaries({y: raw / members[f"bene_{y}"] for y in years}),
+            reconcile.read_inpatient(raw / members["inpatient"]),
+            years,
+        )
+        if args.sas_kpis is None:
+            print(reconcile.format_table(kpis))
+            print("No SAS values given (--sas-kpis FILE), so nothing was compared.")
+            return EXIT_OK
+        sas = reconcile.read_kpi_csv(args.sas_kpis)
+        table = reconcile.compare(
+            sas[sas["year"].isin(years)], kpis, cfg["reconcile"]["tolerance"]
+        )
+    except (reconcile.ReconcileError, ingest_step.IngestError) as exc:
+        print(f"reconcile failed: {exc}", file=sys.stderr)
+        return EXIT_ERROR
+    print(reconcile.format_table(table))
+    failed = int((table["status"] == "FAIL").sum())
+    if failed:
+        print(f"reconciliation FAILED: {failed} of {len(table)} values differ")
+        return EXIT_RECONCILE
+    print(f"reconciliation passed: all {len(table)} values match")
+    return EXIT_OK
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "ingest":
         return _ingest(args)
     if args.command == "gate":
         return _gate(args)
+    if args.command == "reconcile":
+        return _reconcile(args)
     print(f"'{args.command}' is not implemented yet (plan Phase 5).", file=sys.stderr)
     return EXIT_ERROR

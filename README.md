@@ -4,7 +4,7 @@ A SAS + Python pipeline for CMS DE-SynPUF synthetic Medicare claims: SAS builds 
 analysis tables and reports, checks its own output, and Python independently recomputes
 the key numbers so every published figure is verified two ways.
 
-**Status: work in progress.** The data download step, SAS log gate, CI and SAS linter work; the SAS
+**Status: work in progress.** The data download step, pandas KPIs, SAS log gate, CI and SAS linter work; the SAS
 programs and the rest of the orchestrator are not built yet.
 
 The data is public and synthetic (no PHI). CMS states it has very limited inferential
@@ -51,6 +51,17 @@ gitignored `data/` folder, checks each zip against the SHA-256 pinned in
 `config/checksums.json`, extracts the CSVs and writes `data/manifest.json` with checksums
 and row counts. `ingest --pin` records fresh checksums; use it only when CMS has knowingly
 changed a file.
+
+## Recomputing the KPIs in pandas
+
+```bash
+python -m pipeline reconcile
+python -m pipeline reconcile --sas-kpis kpi_sas.csv
+```
+
+`reconcile` computes K1-K5 from the raw CSVs, following [docs/kpis.md](docs/kpis.md). Given a
+CSV export of the SAS KPI table, it compares the two within the configured tolerances and
+exits with code 4 if any value differs.
 
 ## Checking a SAS log
 
