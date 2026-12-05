@@ -36,7 +36,14 @@ report:
 
 qa:
   min_rows: {stage.bene_year: 100000, stage.ip_claims: 10000}
-  max_null_pct: {DESYNPUF_ID: 0, CLM_FROM_DT: 0}
+  # Percent of rows allowed to be missing. 278 outpatient claims (0.04%) have no first
+  # segment and so no CLM_FROM_DT.
+  max_null_pct: {DESYNPUF_ID: 0, CLM_FROM_DT: 0.1}
+  # Percent of rows allowed to have a negative payment. The real data has a few
+  # (0.08% of inpatient and 0.33% of outpatient claims).
+  max_negative_pct: 1
+  # Largest allowed change in beneficiary row count from one year to the next, in percent.
+  max_yoy_change_pct: 10
 
 reconcile:
   tolerance: {K1: 0, K2: 0, K3: 0.01, K4: 0.0001, K5: 0.01}

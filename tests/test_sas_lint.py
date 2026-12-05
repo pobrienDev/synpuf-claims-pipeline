@@ -56,6 +56,12 @@ def test_unbalanced_macro(body):
     assert codes(body) == ["M001"]
 
 
+def test_mend_after_a_macro_call_with_no_semicolon_is_matched():
+    """Macro calls need no semicolon, so %mend can be mid-statement."""
+    assert codes("%macro a;\n    %log_it(x, done)\n%mend a;\n") == []
+    assert codes("%macro a;\n    %log_it(x, done)\n") == ["M001"]
+
+
 def test_macro_names_in_comments_ignored():
     assert codes("/* %macro old_one; */\n%macro a; %mend a;\n") == []
 

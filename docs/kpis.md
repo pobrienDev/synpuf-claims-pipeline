@@ -119,9 +119,10 @@ Inpatient file: 66,773 rows, 66,705 distinct claims.
 - 1,875 stays begin before the same beneficiary's previous stay ends.
 - With a 1-30 day window, checking only the next stay finds 6,420 readmissions; checking
   any later stay finds 6,755.
-- 55 inpatient claims have a negative `CLM_PMT_AMT`, and some beneficiary reimbursement
-  totals are negative. A QA check of "payments not negative" would fail on the real data;
-  it needs a threshold or a warning instead.
+- 55 inpatient claims (0.08%) and 2,557 outpatient claims (0.33%) have a negative
+  `CLM_PMT_AMT`, and 19 beneficiary yearly reimbursement totals are negative. A strict QA
+  check of "payments not negative" fails on the real data, so the check allows up to 1% of
+  rows to be negative (`qa.max_negative_pct` in `config/pipeline.yaml`).
 
 ## Limitations
 

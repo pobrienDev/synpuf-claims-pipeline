@@ -14,3 +14,11 @@
 
 %default(home, %sysget(HOME)/synpuf)
 %default(sample, 1)
+%default(run_id, manual)
+
+/* QA limits. Keep these equal to the qa section of config/pipeline.yaml. */
+%default(qa_min_rows_bene, 100000)
+%default(qa_min_rows_ip, 10000)
+%default(qa_max_null_from_dt, 0.1)
+%default(qa_max_negative_pct, 1)
+%default(qa_max_yoy_change, 10)
